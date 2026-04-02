@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Perfect Circle Challenge: Notepad</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #f4f1ea; /* 따뜻한 종이 색 */
+            font-family: 'Comic Sans MS', cursive, sans-serif; /* 손글씨 느낌 공통 폰트 */
+        }
+
+        /* 메모장 배경 스타일 */
+        #notepad-container {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            /* 사각사각한 격자무늬 패턴 */
+            background-image: 
+                linear-gradient(#e0e0e0 1px, transparent 1px),
+                linear-gradient(90deg, #e0e0e0 1px, transparent 1px);
+            background-size: 25px 25px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #whiteboard {
+            /* 메모장 자체는 투명하게 하여 배경 패턴이 보이도록 함 */
+            background: transparent;
+            cursor: crosshair;
+        }
+
+        #ui {
+            position: absolute;
+            top: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            pointer-events: none;
+            user-select: none;
+            background: rgba(244, 241, 234, 0.8); /* 점수 뒤 배경 살짝 처리 */
+            padding: 10px 20px;
+            border-radius: 10px;
+        }
+
+        .score-text {
+            font-size: 4rem;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .hint {
+            color: #555;
+            font-size: 1.2rem;
+        }
+
+        /* 펜 도구함 (오른쪽 아래) */
+        #toolbar {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            background: #fff;
+            padding: 15px;
+            border-radius: 15px;
+            box-shadow: 5px 5px 15px rgba(0,0,0,0.1);
+            border: 2px solid #ddd;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .tool-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .label {
+            font-size: 0.9rem;
+            color: #666;
+            width: 40px;
+        }
+
+        /* 색상 선택 아이템 */
+        .color-picker {
+            display: flex;
+            gap: 8px;
+        }
+
+        .color-item {
+            width: 25px;
+            height: 25px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: transform 0.1s;
+        }
+
+        .color-item:hover {
+            transform: scale(1.1);
+        }
+
+        .color-item.active {
+            border-color: #333;
+            transform: scale(1.1);
+        }
+
+        /* 굵기 조절 슬라이더 */
+        input[type=range] {
+            cursor: pointer;
+            width: 120px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="notepad-container">
+    <canvas id="whiteboard"></canvas>
+</div>
+
+<div id="ui">
+    <div class="hint">사각사각 원 그리기</div>
+    <div id="score" class="score-text">0.0%</div>
+</div>
+
+<div id="toolbar">
+    <div class="tool-group">
+        <span class="label">Color</span>
+        <div class="color-picker">
+            <div class="color-item active" style="background-color: #1a1a1a;" data-color="#1a1a1a"></div> <div class="color-item" style="background-color: #d11e1e;" data-color="#d11e1e"></div> <div class="color-item" style="background-color: #1d3dd1;" data-color="#1d3dd1"></div> </div>
+    </div>
+    <div class="tool-group">
+        <span class="label">Size</span>
+        <input type="range" id="pen-width" min="1" max="15" value="4">
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('whiteboard');
+    const ctx = canvas.getContext('2d');
+    const scoreDisplay = document.getElementById('score');
+    const penWidthInput = document.getElementById('pen-width');
+    const colorPicker = document.querySelector('.color-picker');
+
+    // 펜 설정 초기화
+    let currentPenColor = '#1a1a1a';
+    let currentPenWidth = 4;
+
+    // 펜 소리 설정 (HTML5 Audio)
+    // 중요: 실제 소리 파일(예: pen.mp3)이 같은 폴더에 있어야 소리가 납니다.
+    // 만약 소리 파일이 없다면 콘솔 오류가 나지만 게임 플레이는 가능하도록 처리했습니다.
+    const penSound = new Audio();
+    penSound.src = 'pen.mp3'; // 실제 펜 소리 파일 경로를 넣어주세요.
+    penSound.loop = true; // 그리는 동안 계속 반복 재생
+    let isSoundReady = false;
+
+    penSound.addEventListener('canplaythrough', () => { isSoundReady = true; });
+
+    let isDrawing = false;
+    let points = [];
+
+    // 화면 꽉 차게 설정
+    function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 입력(마우스, 터치) 이벤트 리스너
+    canvas.addEventListener('mousedown', startDrawing);
+    canvas.addEventListener('mousemove', draw);
+    canvas.addEventListener('mouseup', endDrawing);
+    canvas.addEventListener('mouseleave', endDrawing); // 화면 밖으로 나가면 멈춤
+
+    function startDrawing(e) {
+        isDrawing = true;
+        points = [];
+        ctx.clearRect(0, 0, canvas.width, canvas.height); // 이전 그림 지우기
+        scoreDisplay.innerText = "0.0%";
+        scoreDisplay.style.color = "#333";
+
+        if (isSoundReady) penSound.play().catch(()=>{}); // 소리 재생
+
+        addPoint(e);
+    }
+
+    function draw(e) {
+        if (!isDrawing) return;
+        addPoint(e);
+
+        // 펜 스타일 설정
+        ctx.lineWidth = currentPenWidth;
+        ctx.strokeStyle = currentPenColor;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 실시간 그리기
+        ctx.beginPath();
+        if (points.length > 1) {
+            ctx.moveTo(points[points.length - 2].x, points[points.length - 2].y);
+            ctx.lineTo(points[points.length - 1].x, points[points.length - 1].y);
+            ctx.stroke();
+        }
+    }
+
+    function addPoint(e) {
+        // 도구함 위에서는 그리지 않도록 예외 처리
+        if(e.target.id === 'toolbar') return; 
+        
+        const rect = canvas.getBoundingClientRect();
+        points.push({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    }
+
+    function endDrawing() {
+        if (!isDrawing) return;
+        isDrawing = false;
+        
+        penSound.pause(); // 소리 멈춤
+        penSound.currentTime = 0; // 소리 처음으로 초기화
+
+        if (points.length > 15) {
+            calculateScore();
+        }
+    }
+
+    // --- 판정 로직 (이전과 동일) ---
+    function calculateScore() {
+        // ( ... 판정 로직 동일 생략 ... )
+        // 위 코드는 길어서 핵심 UI 변경점에 집중하기 위해 생략했습니다.
+        // 첫 번째 대화에서 드린 코드와 로직은 같습니다.
+        // 스코어 연출 후 결과 색상만 아래처럼 변경해 주세요.
+
+        const center = points.reduce((acc, p) => ({ x: acc.x + p.x, y: acc.y + p.y }), { x: 0, y: 0 });
+        center.x /= points.length;
+        center.y /= points.length;
+        const distances = points.map(p => Math.sqrt(Math.pow(p.x - center.x, 2) + Math.pow(p.y - center.y, 2)));
+        const avgRadius = distances.reduce((a, b) => a + b) / distances.length;
+        let variance = distances.reduce((acc, d) => acc + Math.pow(d - avgRadius, 2), 0) / distances.length;
+        let stdDev = Math.sqrt(variance);
+        let smoothness = Math.max(0, 100 - (stdDev / avgRadius * 250)); // 오차 범위를 조금 더 엄격하게 조정
+        const start = points[0];
+        const end = points[points.length - 1];
+        const gap = Math.sqrt(Math.pow(start.x - end.x, 2) + Math.pow(start.y - end.y, 2));
+        const gapPenalty = Math.max(0, 100 - (gap / avgRadius * 150));
+        const finalScore = (smoothness * 0.7) + (gapPenalty * 0.3);
+
+        animateScore(finalScore.toFixed(1));
+    }
+
+    function animateScore(target) {
+        let current = 0;
+        const interval = setInterval(() => {
+            if (current >= target) {
+                scoreDisplay.innerText = target + "%";
+                clearInterval(interval);
+                // 점수에 따라 색상 변경 (잘 그리면 초록색)
+                if (target > 90) scoreDisplay.style.color = "#27ae60";
+                else if (target > 70) scoreDisplay.style.color = "#e67e22";
+                else scoreDisplay.style.color = "#c0392b";
+
+            } else {
+                current += 1.5;
+                scoreDisplay.innerText = current.toFixed(1) + "%";
+            }
+        }, 10);
+    }
+
+    // --- UI 이벤트 처리 (도구함) ---
+
+    // 펜 굵기 변경
+    penWidthInput.addEventListener('input', (e) => {
+        currentPenWidth = e.target.value;
+    });
+
+    // 펜 색상 변경
+    colorPicker.addEventListener('click', (e) => {
+        if (!e.target.classList.contains('color-item')) return;
+
+        // 기존 active 제거 및 새로 설정
+        document.querySelector('.color-item.active').classList.remove('active');
+        e.target.classList.add('active');
+
+        currentPenColor = e.target.getAttribute('data-color');
+    });
+
+    // 도구함 위 마우스 이벤트가 캔버스로 전달되지 않도록 막기 (그려짐 방지)
+    const toolbar = document.getElementById('toolbar');
+    toolbar.addEventListener('mousedown', (e) => e.stopPropagation());
+    toolbar.addEventListener('mouseup', (e) => e.stopPropagation());
+
+</script>
+
+</body>
+</html>
